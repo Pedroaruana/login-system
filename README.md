@@ -1,60 +1,183 @@
-# 🔐 Login System
+# Login System
 
-Projeto simples de sistema de login com frontend + backend.
+[![CI](https://github.com/Pedroaruana/login-system/actions/workflows/ci.yml/badge.svg)](https://github.com/Pedroaruana/login-system/actions/workflows/ci.yml)
+![Node.js](https://img.shields.io/badge/Node.js-22-5FA04E?logo=nodedotjs&logoColor=white&labelColor=1f2937)
+![Express](https://img.shields.io/badge/Express-5-000000?logo=express&logoColor=white&labelColor=1f2937)
+![TypeScript](https://img.shields.io/badge/TypeScript-7-3178C6?logo=typescript&logoColor=white&labelColor=1f2937)
+![React](https://img.shields.io/badge/React-19-087EA4?logo=react&logoColor=white&labelColor=1f2937)
+![Vite](https://img.shields.io/badge/Vite-8-646CFF?logo=vite&logoColor=white&labelColor=1f2937)
+![Tailwind](https://img.shields.io/badge/Tailwind-4-06B6D4?logo=tailwindcss&logoColor=white&labelColor=1f2937)
+![MongoDB](https://img.shields.io/badge/MongoDB-Mongoose%209-47A248?logo=mongodb&logoColor=white&labelColor=1f2937)
+![Zod](https://img.shields.io/badge/Zod-4-3E67B1?logo=zod&logoColor=white&labelColor=1f2937)
+![JWT](https://img.shields.io/badge/JWT-TOTP%202FA-000000?logo=jsonwebtokens&logoColor=white&labelColor=1f2937)
+![Vitest](https://img.shields.io/badge/Vitest-5-6E9F18?logo=vitest&logoColor=white&labelColor=1f2937)
+![License](https://img.shields.io/badge/License-MIT-DFB317?labelColor=1f2937)
 
----
+Comecei com um login simples, com email fixo e token falso, só pra ligar o front na API. Depois fui trocando cada pedaço por uma versão de verdade até virar um sistema de autenticação completo: cadastro, sessões por dispositivo, 2FA, recuperação de senha e painel de admin. O visual é todo em pixel art, porque eu não queria mais um formulário genérico.
 
-## 🚀 Tecnologias utilizadas
+![Tela de login](docs/login.png)
 
-- Frontend: React / Vite (ou React)
-- Backend: Node.js + Express
-- Banco de dados: MongoDB (conectado, mas não utilizado no login atual)
-- CORS + JSON API
+## O que tem
 
----
+- Cadastro e login, com "lembrar de mim" e medidor de força da senha
+- Sessões por dispositivo: dá para ver e encerrar cada uma
+- Confirmação de email e recuperação de senha
+- 2FA com app autenticador (QR code) e códigos de recuperação
+- Login com GitHub e Google, que só aparece se as chaves estiverem configuradas
+- Perfil: trocar nome, email e senha, e excluir a conta
+- Papéis de usuário e um painel admin para buscar, promover e suspender
+- Conta bloqueada por 15 minutos depois de 5 senhas erradas
+- Cenários (noite, amanhecer, crepúsculo, tempestade), sons 8-bit opcionais e uma cidade que reage a erro e sucesso
 
-## ⚙️ Como rodar o projeto
+## Decisões técnicas
 
-### 1. Backend
+**Access token na memória, refresh no cookie.** Nos tutoriais o JWT quase sempre vai para o localStorage, mas qualquer XSS lê de lá. Deixei o access token (15 minutos) só na memória do front e o refresh num cookie `httpOnly`. Quando a página recarrega, o front usa o cookie para pegar um token novo. O preço é ter que pensar em CSRF: uso `sameSite=lax`, o CORS aceita só o endereço do front e tudo que altera dado é POST, PATCH ou DELETE com JSON.
+
+**Sessão no banco em vez de JWT puro.** JWT sozinho não dá para revogar. Então cada login vira um documento na coleção de sessões e o middleware confere se ela ainda existe. É uma consulta a mais por requisição, mas "encerrar esse dispositivo" e "suspender usuário" funcionam na hora. O Mongo apaga as sessões vencidas sozinho, com um índice TTL. Não usei Redis porque não queria subir mais um serviço.
+
+**2FA com TOTP, feito em cima da otpauth.** A lib só calcula o código. O resto (QR, códigos de recuperação, bloqueio por erro) eu montei. Os 8 códigos de recuperação ficam guardados como hash e cada um vale uma vez. Na hora do login, a senha certa não abre sessão: ela devolve um token de 5 minutos que só serve para a etapa do código e não é aceito como access token.
+
+**Segredo do 2FA criptografado.** Fica no banco em AES-256-GCM. A chave sai do `JWT_REFRESH_SECRET`, então se eu trocar esse segredo, os 2FA que já estão ativos param de funcionar. O certo seria uma chave separada. Deixei assim para não criar mais uma variável de ambiente, mas é um ponto que eu mudaria.
+
+**Links de email guardados só como hash.** Os tokens de confirmação e de recuperação são 32 bytes aleatórios, e no banco entra o SHA-256. Se o banco vazar, ninguém consegue usar o link. O de recuperação vale 30 minutos e uma vez só, o de confirmação vale 24 horas.
+
+**Não dar pista de quem tem conta.** "Esqueci a senha" responde igual exista o email ou não, e o login compara a senha com um hash falso quando o email não existe, para o tempo de resposta não entregar nada. Pelo mesmo motivo o servidor não espera o SMTP terminar antes de responder.
+
+**Bloqueio por conta, além do rate limit.** O limite por IP (20 tentativas em 15 minutos nas rotas públicas) não pega quem troca de IP, então cada conta também trava por 15 minutos depois de 5 senhas erradas. O lado ruim é que alguém consegue travar a conta de outra pessoa de propósito. Para um projeto desse tamanho eu aceitei.
+
+**Zod no backend.** A validação fica num lugar só, e o erro volta separado por campo, o que deixa o front mostrar a mensagem embaixo do input certo.
+
+**Email por SMTP genérico.** Usei o nodemailer em vez de amarrar num serviço específico. Nos testes mando pelo Gmail com senha de app. Sem SMTP configurado, ou se o envio falhar, o link aparece no terminal do backend, então o fluxo nunca fica travado em desenvolvimento.
+
+**A cidade é código, não imagem.** Ela é desenhada num canvas de 180 pixels de altura (céu, prédios, janelas, letreiros, naves, chuva) e esticada sem suavização, daí o pixel grosso. Como é tudo feito por código, trocar de cenário é só trocar a paleta, e a cidade consegue reagir a erro e sucesso. Com `prefers-reduced-motion` ligado a animação para.
+
+## Rodando
+
+Precisa de Node 20 ou mais novo e um MongoDB em `127.0.0.1:27017`.
 
 ```bash
 cd backend
 npm install
-npm start 
+cp .env.example .env
+```
 
-Servidor roda em:
+Preencha os dois segredos JWT no `.env`. Para gerar um:
 
-http://localhost:5000 
+```bash
+node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
+```
 
-2. Frontend
+```bash
+npm run dev
+```
+
+Em outro terminal:
+
+```bash
 cd frontend
 npm install
 npm run dev
+```
 
-Frontend roda em:
+O front abre em http://localhost:5173 e a API em http://localhost:5000. O Vite repassa `/auth` para a API, então o cookie de sessão funciona sem configurar CORS.
 
-http://localhost:5173
+### Emails
 
+Para mandar email de verdade, configure um SMTP no `backend/.env`:
 
-🔑 Login de teste
+```
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_USER=voce@gmail.com
+SMTP_PASS=senha-de-app-de-16-letras
+MAIL_FROM=Login System <voce@gmail.com>
+```
 
-Como o sistema atual usa autenticação simples:
+No Gmail a senha não é a da conta. Ative a verificação em duas etapas e crie uma senha de app em myaccount.google.com/apppasswords. Qualquer outro SMTP serve.
 
-Email: admin@gmail.com
-Senha: 123456 
+Sem `SMTP_HOST`, nada é enviado e o link aparece no terminal do backend:
 
+```
+[email:reset] voce@mail.com http://localhost:5173/reset-password?token=...
+```
 
-## 🎯 Decisões de arquitetura
+### Virar admin
 
-O sistema foi implementado inicialmente com autenticação simplificada para facilitar testes e desenvolvimento rápido do fluxo frontend ↔ backend.
-A estrutura foi preparada para evolução futura para autenticação completa com MongoDB e JWT.
+Coloque o seu email em `ADMIN_EMAILS` no `.env` do backend (vários, separados por vírgula). Quem está na lista vira admin ao se cadastrar ou na próxima vez que entrar.
 
-📷 Funcionalidades
-Tela de login
-Validação de usuário
-Comunicação frontend ↔ backend
-API funcionando com Express
+### Login social
 
-👨‍💻 Autor
+Crie um OAuth App no GitHub e/ou no Google, com estas URLs de callback:
 
-Projeto desenvolvido para aprendizado de autenticação e integração fullstack.
+```
+http://localhost:5173/auth/oauth/github/callback
+http://localhost:5173/auth/oauth/google/callback
+```
+
+Preencha `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET`. Sem as chaves os botões não aparecem.
+
+![Painel do usuário](docs/painel.png)
+
+## API
+
+Tudo fica sob `/auth`.
+
+| Método | Rota | Acesso | O que faz |
+| --- | --- | --- | --- |
+| POST | `/register` | público | Cria a conta |
+| POST | `/login` | público | Login, ou pede o 2FA |
+| POST | `/2fa/login` | público | Conclui o login com o código |
+| POST | `/refresh` | cookie | Renova o access token |
+| POST | `/logout` | cookie | Encerra a sessão atual |
+| POST | `/forgot-password` | público | Gera o link de recuperação |
+| POST | `/reset-password` | público | Define a nova senha |
+| POST | `/verify-email` | público | Confirma o email |
+| GET | `/oauth/providers` | público | Provedores configurados |
+| GET | `/oauth/:provider` | público | Inicia o login social |
+| GET | `/me` | login | Dados do usuário |
+| POST | `/resend-verification` | login | Reenvia a confirmação |
+| PATCH | `/profile` | login | Nome e email |
+| POST | `/password` | login | Troca a senha |
+| DELETE | `/account` | login | Exclui a conta |
+| GET | `/sessions` | login | Lista as sessões |
+| DELETE | `/sessions/:id` | login | Encerra uma sessão |
+| DELETE | `/sessions` | login | Encerra as outras |
+| POST | `/2fa/setup`, `/2fa/enable`, `/2fa/disable` | login | Gerencia o 2FA |
+| GET | `/admin/users` | admin | Lista e busca usuários |
+| PATCH | `/admin/users/:id` | admin | Papel e suspensão |
+
+A senha tem de 8 a 72 caracteres, com pelo menos uma letra e um número.
+
+## Testes
+
+```bash
+cd backend
+npm test
+```
+
+São 15 testes de backend. Eles usam um banco separado (`login-system-test`), apagado no final, e precisam do MongoDB rodando.
+
+```bash
+cd frontend
+npm test
+```
+
+São 12 testes de front, de funções e de componentes. O GitHub Actions roda os dois conjuntos, mais typecheck e build, a cada push.
+
+## Estrutura
+
+```
+backend/src
+  controllers/   auth, conta, 2FA, OAuth e admin
+  models/        User e Session
+  middleware/    auth, papéis e erros
+  utils/         tokens, sessão, criptografia, email
+frontend/src
+  components/    cidade em canvas, campos, boot, HUD
+  pages/         telas e abas do perfil
+  lib/           api, som, cenários, validações
+```
+
+## Licença
+
+MIT. Veja o arquivo [LICENSE](LICENSE).
