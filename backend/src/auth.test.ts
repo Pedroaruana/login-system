@@ -2,6 +2,7 @@ import { after, before, test } from "node:test"
 import assert from "node:assert/strict"
 import type { Server } from "node:http"
 import type { AddressInfo } from "node:net"
+import type { Transporter } from "nodemailer"
 import { Secret, TOTP } from "otpauth"
 
 const adminEmail = `admin${Date.now()}@mail.com`
@@ -272,4 +273,38 @@ test("excluir conta", async () => {
   assert.equal((await c.call("DELETE", "/auth/account", { password: "errada123" })).status, 400)
   assert.equal((await c.call("DELETE", "/auth/account", { password: u.password })).status, 200)
   assert.equal((await new Client().call("POST", "/auth/login", { email: u.email, password: u.password })).status, 401)
+})
+
+test("email de recuperação sai pelo SMTP e a falha não quebra o fluxo", async () => {
+  const { useTransport } = await import("./utils/mail")
+  const { u } = await signup()
+  const sent: { to: string; subject: string; text: string }[] = []
+  let fail = false
+
+  useTransport({
+    sendMail: async (m: { to: string; subject: string; text: string }) => {
+      if (fail) throw new Error("smtp fora do ar")
+      sent.push(m)
+      return {}
+    },
+  } as unknown as Transporter)
+
+  try {
+    const c = new Client()
+    assert.equal((await c.call("POST", "/auth/forgot-password", { email: u.email })).status, 200)
+    await new Promise((r) => setTimeout(r, 50))
+    assert.equal(sent.length, 1)
+    assert.equal(sent[0]?.to, u.email)
+    assert.equal(sent[0]?.subject, "Recuperação de senha")
+    assert.match(sent[0]?.text ?? "", /reset-password\?token=[a-f0-9]{64}/)
+
+    fail = true
+    const logs = await logsOf(async () => {
+      assert.equal((await c.call("POST", "/auth/forgot-password", { email: u.email })).status, 200)
+      await new Promise((r) => setTimeout(r, 50))
+    })
+    assert.match(logs, /\[email:reset\]/)
+  } finally {
+    useTransport(null)
+  }
 })
