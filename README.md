@@ -1,4 +1,4 @@
-# Login System
+<h1><img src="docs/titulo.png" alt="Login System" width="100%"></h1>
 
 [![CI](https://github.com/Pedroaruana/login-system/actions/workflows/ci.yml/badge.svg)](https://github.com/Pedroaruana/login-system/actions/workflows/ci.yml)
 ![Node.js](https://img.shields.io/badge/Node.js-22-5FA04E?logo=nodedotjs&logoColor=white&labelColor=1f2937)
