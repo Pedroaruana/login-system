@@ -1,3 +1,4 @@
+import { waitUntil } from "@vercel/functions"
 import nodemailer, { type Transporter } from "nodemailer"
 import { env } from "../config/env"
 
@@ -39,7 +40,8 @@ export const useTransport = (t: Transporter | null) => {
 
 export const linkFor = (kind: Kind, token: string) => `${env.CLIENT_URL}${content[kind].path}?token=${token}`
 
-// não espera o envio terminar: assim o tempo de resposta não entrega se o email existe
+// não espera o envio terminar antes de responder: assim o tempo de resposta não entrega se o email existe.
+// No Vercel a função congela quando a resposta sai, então o envio é entregue ao waitUntil para acabar antes disso
 export const sendLink = (kind: Kind, to: string, token: string) => {
   const url = linkFor(kind, token)
 
@@ -50,7 +52,7 @@ export const sendLink = (kind: Kind, to: string, token: string) => {
 
   const { subject, intro, validity } = content[kind]
 
-  transport
+  const job = transport
     .sendMail({
       from: env.MAIL_FROM ?? env.SMTP_USER,
       to,
@@ -63,4 +65,10 @@ export const sendLink = (kind: Kind, to: string, token: string) => {
       console.error(`falha ao enviar email para ${to}:`, err.message)
       console.log(`[email:${kind}] ${to} ${url}`)
     })
+
+  try {
+    waitUntil(job)
+  } catch {
+    // fora do Vercel não existe contexto de requisição, o envio segue normalmente
+  }
 }

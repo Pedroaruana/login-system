@@ -27,7 +27,14 @@ const schema = z.object({
   GOOGLE_CLIENT_SECRET: z.string().optional(),
 })
 
-const parsed = schema.safeParse(process.env)
+// no Vercel o endereço do site já vem pronto, então CLIENT_URL não precisa ser definido
+const vercelUrl = process.env.VERCEL_PROJECT_PRODUCTION_URL
+const source = {
+  ...process.env,
+  CLIENT_URL: process.env.CLIENT_URL || (vercelUrl ? `https://${vercelUrl}` : undefined),
+}
+
+const parsed = schema.safeParse(source)
 
 if (!parsed.success) {
   console.error("Variáveis de ambiente inválidas:", z.flattenError(parsed.error).fieldErrors)

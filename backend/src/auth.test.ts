@@ -12,6 +12,8 @@ process.env.MONGO_URI = process.env.TEST_MONGO_URI ?? "mongodb://127.0.0.1:27017
 process.env.JWT_ACCESS_SECRET = "a".repeat(40)
 process.env.JWT_REFRESH_SECRET = "b".repeat(40)
 process.env.ADMIN_EMAILS = adminEmail
+// os testes nunca mandam email de verdade, mesmo que o .env tenha SMTP
+process.env.SMTP_HOST = ""
 
 let server: Server
 let base = ""
