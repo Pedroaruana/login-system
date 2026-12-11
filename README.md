@@ -11,9 +11,12 @@
 ![Zod](https://img.shields.io/badge/Zod-4-3E67B1?logo=zod&logoColor=white&labelColor=1f2937)
 ![JWT](https://img.shields.io/badge/JWT-TOTP%202FA-000000?logo=jsonwebtokens&logoColor=white&labelColor=1f2937)
 ![Vitest](https://img.shields.io/badge/Vitest-5-6E9F18?logo=vitest&logoColor=white&labelColor=1f2937)
+[![Vercel](https://img.shields.io/badge/Vercel-online-000000?logo=vercel&logoColor=white&labelColor=1f2937)](https://login-system-swart-iota.vercel.app)
 ![License](https://img.shields.io/badge/License-MIT-DFB317?labelColor=1f2937)
 
 Comecei com um login simples, com email fixo e token falso, só pra ligar o front na API. Depois fui trocando cada pedaço por uma versão de verdade até virar um sistema de autenticação completo: cadastro, sessões por dispositivo, 2FA, recuperação de senha e painel de admin. O visual é todo em pixel art, porque eu não queria mais um formulário genérico.
+
+Está no ar em **https://login-system-swart-iota.vercel.app**. O cadastro manda um email de confirmação de verdade, então use um email que você consiga abrir.
 
 ![Tela de login](docs/login.png)
 
@@ -48,6 +51,8 @@ Comecei com um login simples, com email fixo e token falso, só pra ligar o fron
 **Zod no backend.** A validação fica num lugar só, e o erro volta separado por campo, o que deixa o front mostrar a mensagem embaixo do input certo.
 
 **Email por SMTP genérico.** Usei o nodemailer em vez de amarrar num serviço específico. Nos testes mando pelo Gmail com senha de app. Sem SMTP configurado, ou se o envio falhar, o link aparece no terminal do backend, então o fluxo nunca fica travado em desenvolvimento.
+
+**Tudo num projeto só no Vercel.** O front sai como site estático e a API roda como uma função serverless que reaproveita o mesmo app do Express. Um rewrite manda `/auth/*` para ela, então os dois ficam no mesmo endereço e o cookie de sessão funciona sem CORS entre domínios. Para rodar assim eu mexi em três coisas: a conexão com o Mongo é reaproveitada entre chamadas, o envio de email usa `waitUntil` para terminar antes de a função congelar e o endereço do site vem de uma variável que o próprio Vercel preenche. O limite de tentativas por IP fica na memória de cada instância, então lá ele é mais fraco. O bloqueio por conta fica no banco e vale igual.
 
 **A cidade é código, não imagem.** Ela é desenhada num canvas de 180 pixels de altura (céu, prédios, janelas, letreiros, naves, chuva) e esticada sem suavização, daí o pixel grosso. Como é tudo feito por código, trocar de cenário é só trocar a paleta, e a cidade consegue reagir a erro e sucesso. Com `prefers-reduced-motion` ligado a animação para.
 
@@ -115,6 +120,26 @@ http://localhost:5173/auth/oauth/google/callback
 ```
 
 Preencha `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET`. Sem as chaves os botões não aparecem.
+
+## Deploy no Vercel
+
+O repositório já tem o `vercel.json` e a pasta `api/`, então não precisa escolher framework nem mexer na pasta raiz.
+
+1. No MongoDB Atlas, crie um cluster gratuito e um usuário com permissão `readWrite` no banco `login-system`. Em Network Access libere `0.0.0.0/0`, porque o Vercel não tem IP fixo.
+2. No Vercel, importe o repositório. Deixe o Root Directory em `./` e o Application Preset em `Other`.
+3. Cadastre as variáveis de ambiente:
+
+| Variável | Valor |
+| --- | --- |
+| `MONGO_URI` | endereço `mongodb+srv` do Atlas, com o nome do banco no fim |
+| `JWT_ACCESS_SECRET` | segredo de 32 caracteres ou mais |
+| `JWT_REFRESH_SECRET` | outro segredo, diferente do primeiro |
+| `ADMIN_EMAILS` | seu email, para ver o painel admin |
+| `SMTP_HOST`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | dados do servidor de email |
+
+`CLIENT_URL` e `NODE_ENV` não precisam ser definidos: o Vercel preenche sozinho. Se for ativar o login social, a URL de callback passa a ser a do site no ar.
+
+4. Clique em Deploy.
 
 ![Painel do usuário](docs/painel.png)
 
